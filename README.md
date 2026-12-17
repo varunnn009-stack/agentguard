@@ -62,6 +62,21 @@ verdict = guard.check_tool_call("send_email", {"to": "x@y.com", "body": "..."})
 verdict = guard.check_output(model_reply, sources=retrieved_docs)
 ```
 
+## LangChain and LangGraph
+
+The optional adapter is duck-typed and does not import LangChain from AgentGuard's core:
+
+```python
+from agentguard.integrations.langchain import GuardCallbackHandler, guarded_node
+
+callbacks = [GuardCallbackHandler(guard)]
+guarded_agent_node = guarded_node(agent_node, guard)
+```
+
+Attach `callbacks` through the LangChain run config and use `guarded_agent_node` as a LangGraph
+node. The adapter interrupts execution for blocked inputs/tool calls/outputs and requires
+approval for write tools. A framework-free runnable example is `examples/langgraph_agent.py`.
+
 ## Evaluation
 
 `data/eval_cases.json` holds 75 labeled cases across injection, jailbreak, benign-but-tricky,
