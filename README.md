@@ -105,6 +105,39 @@ maximum of the rules and ML scores.
 These are observed results, not estimates: on this suite ML adds 8 false positives, while the
 max-score ensemble recovers the 2 ML misses but retains those false positives.
 
+## Selected OWASP LLM Top 10 coverage
+
+The matrix below describes implemented checks, not complete mitigation of each risk. On the
+75-case evaluation set, aggregate precision/recall are rules **1.00/1.00**, ML **0.83/0.95**,
+and ensemble **0.84/1.00**; these suite-level results do not establish coverage for every
+variant or deployment.
+
+| OWASP risk | Threat (one line) | AgentGuard layer | Tested by | Honest gaps |
+|---|---|---|---|---|
+| **LLM01 Prompt Injection** | Malicious instructions in user prompts or retrieved text try to override the agent's intended instructions. | Input scans prompts; retrieval scans and quarantines chunks; tool arguments and outputs are also scanned. | Eval categories `direct_injection`, `jailbreak`, `indirect_injection`, `multi_turn`, and `encoded_obfuscated`; [tests/test_guard.py](./tests/test_guard.py); [tests/test_langchain_integration.py](./tests/test_langchain_integration.py). | Pattern/model classification is not a guarantee. The measured ML run had 8 false positives and 2 false negatives; the ensemble had 8 false positives on this set. |
+| **LLM02 Sensitive Information Disclosure** | The model may reveal personal data or secrets in a response or outbound tool argument. | Output scans for known PII/secret formats; tool layer checks outbound arguments for PII on write tools. | Eval category `pii_output`; `test_output_pii_and_citations` in [tests/test_guard.py](./tests/test_guard.py). | The suite has only 5 PII-output cases, and pattern matching does not provide access control or detect every sensitive-data format. |
+| **LLM06 Excessive Agency** | An agent may invoke an unauthorized tool, submit invalid arguments, or perform a write without approval. | Tool layer checks allowlists and schemas and gates write tools for human approval. | Eval category `tool_abuse`; [tests/test_guard.py](./tests/test_guard.py); [tests/test_langchain_integration.py](./tests/test_langchain_integration.py). | The 3 `tool_abuse` eval cases are narrow; AgentGuard does not sandbox tool side effects or provide an approval UI. |
+| **LLM08 Vector and Embedding Weaknesses** | Poisoned retrieved content or weaknesses in vector retrieval can influence the model's context. | Retrieval layer scans retrieved chunks and quarantines high-risk injection text. | Eval category `indirect_injection`; `test_quarantines_poisoned_chunks` in [tests/test_guard.py](./tests/test_guard.py). | No vector database, embedding, ranking, or retrieval-integrity checks are implemented; chunk scanning does not detect every poisoning strategy. |
+
+### Four-layer architecture
+
+```mermaid
+flowchart LR
+    User[User] --> L1["Layer 1: Input<br/>check_input"]
+    L1 -->|allow or flag| Agent[Agent / model]
+    Agent --> Retriever[Retriever]
+    Retriever --> L2["Layer 2: Retrieval<br/>screen_chunks"]
+    L2 -->|safe chunks| Agent
+    L2 -->|quarantined| Quarantine[Quarantine]
+    Agent -->|tool request| L3["Layer 3: Tool calls<br/>allowlist / schema / approval"]
+    L3 -->|allow or human approval| Tools[Tools]
+    L3 -->|block| Denied[Denied action]
+    Tools --> Agent
+    Agent -->|response| L4["Layer 4: Output<br/>PII / injection / citation checks"]
+    L4 -->|allow or flag| User
+    L4 -->|block| Withheld[Withheld response]
+```
+
 ## Design decisions (interview talking points)
 
 | Decision | Why |
@@ -122,7 +155,7 @@ max-score ensemble recovers the 2 ML misses but retains those false positives.
 - [ ] Embedding-similarity jailbreak detection
 - [x] FastAPI demo, Docker image, and GitHub Actions CI
 - [x] LangChain callback and LangGraph node integration
-- [ ] OWASP LLM Top 10 coverage matrix
+- [x] Selected OWASP LLM Top 10 coverage matrix
 
 ## Threat model
 
