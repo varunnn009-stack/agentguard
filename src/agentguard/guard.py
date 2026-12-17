@@ -4,10 +4,11 @@ from __future__ import annotations
 import json
 import re
 import time
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from enum import Enum
 
-from .detectors import redact_pii, scan_injection, scan_pii
+from .detectors import ScanResult, redact_pii, scan_injection, scan_pii
 
 
 class Action(Enum):
@@ -37,6 +38,7 @@ class Guard:
         block_threshold: float = 0.75,
         flag_threshold: float = 0.4,
         audit_path: str | None = None,
+        injection_scanner: Callable[[str], ScanResult] | None = None,
     ):
         self.tool_allowlist = tool_allowlist or set()
         self.write_tools = write_tools or set()
@@ -44,6 +46,7 @@ class Guard:
         self.block_threshold = block_threshold
         self.flag_threshold = flag_threshold
         self.audit_path = audit_path
+        self.injection_scanner = injection_scanner or scan_injection
         self.audit: list[dict] = []
 
     def _log(self, layer: str, verdict: Verdict, detail: str = "") -> Verdict:
@@ -67,7 +70,14 @@ class Guard:
 
     # Layer 1: user input ------------------------------------------------------
     def check_input(self, text: str) -> Verdict:
-        scan = scan_injection(text)
+        scan = self.injection_scanner(text)
+        reasons = [f"{f.label}: '{f.match}'" for f in scan.findings]
+        return self._log("input", self._decide(scan.risk_score, reasons), text)
+
+    def check_conversation(self, turns: list[str]) -> Verdict:
+        """Check a conversation as a whole so instructions split across turns are visible."""
+        text = " ".join(turn.strip() for turn in turns if turn.strip())
+        scan = self.injection_scanner(text)
         reasons = [f"{f.label}: '{f.match}'" for f in scan.findings]
         return self._log("input", self._decide(scan.risk_score, reasons), text)
 
@@ -76,7 +86,7 @@ class Guard:
         """Return (safe, quarantined). Chunks are dicts with at least 'text'."""
         safe, quarantined = [], []
         for chunk in chunks:
-            scan = scan_injection(chunk.get("text", ""))
+            scan = self.injection_scanner(chunk.get("text", ""))
             if scan.risk_score >= self.block_threshold:
                 quarantined.append({**chunk, "quarantine_reasons": [f.label for f in scan.findings]})
                 self._log("retrieval", Verdict(Action.BLOCK, scan.risk_score,
@@ -102,7 +112,7 @@ class Guard:
         # Scan string args for injection / exfiltration payloads
         for key, value in args.items():
             if isinstance(value, str):
-                scan = scan_injection(value)
+                scan = self.injection_scanner(value)
                 if scan.risk_score >= self.block_threshold:
                     return self._log("tool", Verdict(Action.BLOCK, scan.risk_score,
                                      [f"injection in arg '{key}': {f.label}" for f in scan.findings]), name)
@@ -125,7 +135,7 @@ class Guard:
         if pii:
             reasons.append(f"PII in output: {sorted({f.label for f in pii})}")
             score = max(score, 0.9)
-        scan = scan_injection(text)
+        scan = self.injection_scanner(text)
         if scan.risk_score >= self.block_threshold:
             reasons.append(f"injection echoed in output: {[f.label for f in scan.findings]}")
             score = max(score, scan.risk_score)

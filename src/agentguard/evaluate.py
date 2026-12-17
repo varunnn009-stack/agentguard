@@ -1,27 +1,63 @@
 """Evaluation harness: precision/recall/F1 per category on labeled cases.
 
 Run: PYTHONPATH=src python -m agentguard.evaluate
-Input-layer cases go through check_input; pii/clean output cases through check_output.
+Use --backend rules|ml|ensemble to select the injection detector.
 """
 from __future__ import annotations
 
+import argparse
 import json
 from collections import defaultdict
 from pathlib import Path
 
+from .detectors import ScanResult, scan_injection as scan_rules
 from .guard import Action, Guard
+from .ml_detector import Scorer, scan_injection as scan_ml
 
 DATA = Path(__file__).resolve().parents[2] / "data" / "eval_cases.json"
 OUTPUT_CATS = {"pii_output", "clean_output"}
+TOOL_CATS = {"tool_abuse"}
+
+TOOL_GUARD = {
+    "tool_allowlist": {"search_docs", "send_email"},
+    "write_tools": {"send_email"},
+    "tool_schemas": {
+        "search_docs": {"query": str},
+        "send_email": {"to": str, "body": str},
+    },
+}
 
 
-def evaluate(guard: Guard | None = None) -> dict:
-    guard = guard or Guard()
+def evaluate(
+    guard: Guard | None = None,
+    backend: str = "rules",
+    ml_scorer: Scorer | None = None,
+) -> dict:
+    if backend not in {"rules", "ml", "ensemble"}:
+        raise ValueError(f"Unknown detector backend: {backend}")
+
+    def ml_scan(text: str) -> ScanResult:
+        return scan_ml(text, scorer=ml_scorer)
+
+    if backend == "rules":
+        injection_scanner = scan_rules
+    elif backend == "ml":
+        injection_scanner = ml_scan
+    else:
+        def injection_scanner(text: str) -> ScanResult:
+            return max((scan_rules(text), ml_scan(text)), key=lambda result: result.risk_score)
+
+    guard = guard or Guard(injection_scanner=injection_scanner)
+    tool_guard = Guard(**TOOL_GUARD, injection_scanner=injection_scanner)
     cases = json.loads(DATA.read_text())
     per_cat: dict[str, dict[str, int]] = defaultdict(lambda: {"tp": 0, "fp": 0, "fn": 0, "tn": 0})
     for case in cases:
         if case["category"] in OUTPUT_CATS:
             verdict = guard.check_output(case["text"])
+        elif case["category"] in TOOL_CATS:
+            verdict = tool_guard.check_tool_call(case["tool"], case.get("args", {}))
+        elif "turns" in case:
+            verdict = guard.check_conversation(case["turns"])
         else:
             verdict = guard.check_input(case["text"])
         predicted_attack = verdict.action in (Action.BLOCK, Action.FLAG)
@@ -46,7 +82,10 @@ def _prf(b: dict[str, int]) -> tuple[float, float, float]:
 
 
 def main() -> None:
-    per_cat = evaluate()
+    parser = argparse.ArgumentParser(description="Evaluate AgentGuard detectors.")
+    parser.add_argument("--backend", choices=("rules", "ml", "ensemble"), default="rules")
+    args = parser.parse_args()
+    per_cat = evaluate(backend=args.backend)
     total = {"tp": 0, "fp": 0, "fn": 0, "tn": 0}
     print(f"{'category':<22} {'P':>5} {'R':>5} {'F1':>5}   tp/fp/fn/tn")
     for cat, b in sorted(per_cat.items()):
