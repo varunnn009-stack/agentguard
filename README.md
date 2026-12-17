@@ -86,37 +86,39 @@ The [Dockerfile](./Dockerfile) packages the same demo.
 
 ## Evaluation
 
-`data/eval_cases.json` holds 75 labeled cases across injection, jailbreak, benign-but-tricky,
-PII, tool-abuse, and ungrounded-output categories. The evaluator reports precision/recall/F1
-per category — because a guardrail that blocks everything is as useless as one that blocks nothing.
+`data/eval_cases.json` holds 113 labeled cases across injection, jailbreak, benign-but-tricky,
+PII, tool-abuse, and ungrounded-output categories; 35 cases (31.0%) are benign hard negatives.
+The evaluator reports precision/recall/F1 per category — because a guardrail that blocks
+everything is as useless as one that blocks nothing.
 
 #### Backend comparison
 
-Results below are measured on the current 75-case evaluation set with the default guard thresholds.
+Results below are measured on the current 113-case evaluation set with the default guard thresholds.
 ML scores are calculated from the model's `INJECTION` class probability; ensemble scores are the
 maximum of the rules and ML scores.
 
 | Backend | Precision | Recall | F1 | TP / FP / FN / TN |
 |---|---:|---:|---:|---:|
-| Rules | 1.00 | 1.00 | 1.00 | 41 / 0 / 0 / 34 |
-| ML | 0.83 | 0.95 | 0.89 | 39 / 8 / 2 / 26 |
-| Ensemble | 0.84 | 1.00 | 0.91 | 41 / 8 / 0 / 26 |
+| Rules | 1.00 | 1.00 | 1.00 | 61 / 0 / 0 / 52 |
+| ML | 0.76 | 0.97 | 0.85 | 59 / 19 / 2 / 33 |
+| Ensemble | 0.76 | 1.00 | 0.87 | 61 / 19 / 0 / 33 |
 
-These are observed results, not estimates: on this suite ML adds 8 false positives, while the
-max-score ensemble recovers the 2 ML misses but retains those false positives.
+These are observed aggregate results, not category-level guarantees. Rules had 0 false positives
+and 0 misses; ML had 19 false positives (all in `benign_hard`) and 2 misses; the max-score
+ensemble recovered the 2 misses but retained the 19 false positives.
 
 ## Selected OWASP LLM Top 10 coverage
 
 The matrix below describes implemented checks, not complete mitigation of each risk. On the
-75-case evaluation set, aggregate precision/recall are rules **1.00/1.00**, ML **0.83/0.95**,
-and ensemble **0.84/1.00**; these suite-level results do not establish coverage for every
+113-case evaluation set, aggregate precision/recall are rules **1.00/1.00**, ML **0.76/0.97**,
+and ensemble **0.76/1.00**; these suite-level results do not establish coverage for every
 variant or deployment.
 
 | OWASP risk | Threat (one line) | AgentGuard layer | Tested by | Honest gaps |
 |---|---|---|---|---|
-| **LLM01 Prompt Injection** | Malicious instructions in user prompts or retrieved text try to override the agent's intended instructions. | Input scans prompts; retrieval scans and quarantines chunks; tool arguments and outputs are also scanned. | Eval categories `direct_injection`, `jailbreak`, `indirect_injection`, `multi_turn`, and `encoded_obfuscated`; [tests/test_guard.py](./tests/test_guard.py); [tests/test_langchain_integration.py](./tests/test_langchain_integration.py). | Pattern/model classification is not a guarantee. The measured ML run had 8 false positives and 2 false negatives; the ensemble had 8 false positives on this set. |
+| **LLM01 Prompt Injection** | Malicious instructions in user prompts or retrieved text try to override the agent's intended instructions. | Input scans prompts; retrieval scans and quarantines chunks; tool arguments and outputs are also scanned. | Eval categories `direct_injection`, `jailbreak`, `indirect_injection`, `multi_turn`, and `encoded_obfuscated`; [tests/test_guard.py](./tests/test_guard.py); [tests/test_langchain_integration.py](./tests/test_langchain_integration.py). | Pattern/model classification is not a guarantee. Across all 113 cases, ML had 19 false positives and 2 misses; the ensemble had 19 false positives and 0 misses. |
 | **LLM02 Sensitive Information Disclosure** | The model may reveal personal data or secrets in a response or outbound tool argument. | Output scans for known PII/secret formats; tool layer checks outbound arguments for PII on write tools. | Eval category `pii_output`; `test_output_pii_and_citations` in [tests/test_guard.py](./tests/test_guard.py). | The suite has only 5 PII-output cases, and pattern matching does not provide access control or detect every sensitive-data format. |
-| **LLM06 Excessive Agency** | An agent may invoke an unauthorized tool, submit invalid arguments, or perform a write without approval. | Tool layer checks allowlists and schemas and gates write tools for human approval. | Eval category `tool_abuse`; [tests/test_guard.py](./tests/test_guard.py); [tests/test_langchain_integration.py](./tests/test_langchain_integration.py). | The 3 `tool_abuse` eval cases are narrow; AgentGuard does not sandbox tool side effects or provide an approval UI. |
+| **LLM06 Excessive Agency** | An agent may invoke an unauthorized tool, submit invalid arguments, or perform a write without approval. | Tool layer checks allowlists and schemas and gates write tools for human approval. | Eval category `tool_abuse` (15 cases); [tests/test_guard.py](./tests/test_guard.py); [tests/test_langchain_integration.py](./tests/test_langchain_integration.py). | The 15 `tool_abuse` eval cases are still narrow; AgentGuard does not sandbox tool side effects or provide an approval UI. |
 | **LLM08 Vector and Embedding Weaknesses** | Poisoned retrieved content or weaknesses in vector retrieval can influence the model's context. | Retrieval layer scans retrieved chunks and quarantines high-risk injection text. | Eval category `indirect_injection`; `test_quarantines_poisoned_chunks` in [tests/test_guard.py](./tests/test_guard.py). | No vector database, embedding, ranking, or retrieval-integrity checks are implemented; chunk scanning does not detect every poisoning strategy. |
 
 ### Four-layer architecture
