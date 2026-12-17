@@ -77,6 +77,13 @@ Attach `callbacks` through the LangChain run config and use `guarded_agent_node`
 node. The adapter interrupts execution for blocked inputs/tool calls/outputs and requires
 approval for write tools. A framework-free runnable example is `examples/langgraph_agent.py`.
 
+## FastAPI demo
+
+Install the optional API dependencies with `python -m pip install -e ".[fastapi]"`, then run
+`uvicorn fastapi_demo:app --app-dir examples`. The demo checks `/chat` input and fake output,
+and serves the JSONL guard audit log at `/audit`; `AGENTGUARD_AUDIT_PATH` can select its path.
+The [Dockerfile](./Dockerfile) packages the same demo.
+
 ## Evaluation
 
 `data/eval_cases.json` holds 75 labeled cases across injection, jailbreak, benign-but-tricky,
@@ -113,8 +120,8 @@ max-score ensemble recovers the 2 ML misses but retains those false positives.
 
 - [x] Optional Hugging Face DeBERTa classifier behind the same scan interface
 - [ ] Embedding-similarity jailbreak detection
-- [ ] FastAPI middleware + Docker + GitHub Actions CI
-- [ ] LangChain / LangGraph callback integration
+- [x] FastAPI demo, Docker image, and GitHub Actions CI
+- [x] LangChain callback and LangGraph node integration
 - [ ] OWASP LLM Top 10 coverage matrix
 
 ## Threat model

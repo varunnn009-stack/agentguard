@@ -12,6 +12,7 @@ dependencies = []
 [project.optional-dependencies]
 dev = ["pytest"]
 ml = ["transformers", "torch"]
+fastapi = ["fastapi", "uvicorn"]
 
 [tool.setuptools.packages.find]
 where = ["src"]

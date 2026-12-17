@@ -1,0 +1,21 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - master
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install test and API dependencies
+        run: python -m pip install -e ".[dev,fastapi]"
+      - name: Run tests
+        run: python -m pytest tests/ -q
+      - name: Run rules evaluation
+        run: python -m agentguard.evaluate --backend rules
